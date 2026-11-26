@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3DGR-CAR Viewer</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #161b22; --panel2: #1d232c; --line: #2a323d;
+    --text: #e6e9ee; --muted: #8b95a3; --accent: #4f9cf0;
+    --gt: #5b9bd5; --pred: #e8684a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: 1fr auto; height: 100vh; }
+  #side { grid-row: 1 / 3; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px 14px 24px; }
+  #side h1 { font-size: 15px; margin: 0 0 2px; }
+  #side .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  #side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  select, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  select { width: 100%; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .seg { display: flex; gap: 0; }
+  .seg button { flex: 1; border-radius: 0; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  label.chk { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+  label.chk .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row span.l { width: 92px; color: var(--muted); flex: none; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row span.v { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  table.metrics { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.metrics td { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  table.metrics td:last-child { text-align: right; }
+  .note { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
+  .legend { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .legend .bar { height: 8px; flex: 1; border-radius: 4px; background: linear-gradient(90deg, #d9d9d9 0%, #d9d9d9 15%, #f2b134 45%, #d7301f 100%); }
+  #view { position: relative; overflow: hidden; min-height: 0; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+  .vlabel { position: absolute; top: 10px; padding: 3px 9px; border-radius: 12px; font-size: 12px; background: rgba(0,0,0,.45); pointer-events: none; }
+  #lblL { left: 12px; } #lblR { left: calc(50% + 12px); }
+  #divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); pointer-events: none; }
+  #hint { position: absolute; right: 12px; bottom: 10px; color: var(--muted); font-size: 11px; pointer-events: none; }
+  #strip { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 12px; display: flex; gap: 14px; overflow-x: auto; }
+  .grp { display: flex; flex-direction: column; gap: 4px; }
+  .grp .t { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .imgs { display: flex; gap: 6px; }
+  figure { margin: 0; text-align: center; }
+  figure img { width: 128px; height: 128px; image-rendering: pixelated; border-radius: 4px; border: 1px solid var(--line); background: #fff; display: block; cursor: pointer; }
+  figure figcaption { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  #loader { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--bg); z-index: 10; padding: 16px; }
+  #drop { max-width: 520px; width: 100%; border: 2px dashed var(--line); border-radius: 12px; padding: 36px 24px; text-align: center; }
+  #drop.over { border-color: var(--accent); }
+  #drop h1 { font-size: 18px; margin: 0 0 8px; }
+  #drop p { color: var(--muted); margin: 6px 0 16px; }
+  #err { color: #ff7b72; margin-top: 10px; white-space: pre-wrap; }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 55vh auto auto; height: auto; }
+    #side { grid-row: auto; border-right: 0; border-bottom: 1px solid var(--line); order: 3; }
+    #view { height: 55vh; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loader">
+  <div id="drop">
+    <h1>3DGR-CAR reconstruction viewer</h1>
+    <p>Drop the <code>recon_samples.json</code> exported by the Kaggle notebook here,<br>or choose it from disk.</p>
+    <input type="file" id="file" accept=".json,application/json">
+    <div id="err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <aside id="side">
+    <h1>3DGR-CAR viewer</h1>
+    <div class="sub" id="subtitle">Ground truth vs. reconstruction from sparse X-rays</div>
+
+    <h2>Sample</h2>
+    <select id="selCase"></select>
+    <div style="height:6px"></div>
+    <div class="seg" id="segInit"></div>
+
+    <h2>Metrics</h2>
+    <table class="metrics" id="metrics"></table>
+
+    <h2>Layout</h2>
+    <div class="seg" id="segMode">
+      <button data-v="split" class="on">Side by side</button>
+      <button data-v="overlay">Overlay</button>
+    </div>
+
+    <h2>Layers</h2>
+    <label class="chk"><input type="checkbox" id="lyGt" checked><span class="sw" style="background:var(--gt)"></span>Ground-truth surface</label>
+    <label class="chk"><input type="checkbox" id="lyPred" checked><span class="sw" style="background:var(--pred)"></span>Predicted surface</label>
+    <label class="chk"><input type="checkbox" id="lyVox"><span class="sw" style="background:#f2b134"></span>Predicted density (voxels)</label>
+    <label class="chk"><input type="checkbox" id="lyGauss"><span class="sw" style="background:#b07cf0"></span>Fitted 3D Gaussians</label>
+    <label class="chk"><input type="checkbox" id="lyInit"><span class="sw" style="background:#3ec9a7"></span><span id="lyInitLbl">Initial points</span></label>
+    <label class="chk"><input type="checkbox" id="lyBox" checked><span class="sw" style="background:#666"></span>Volume bounds</label>
+    <label class="chk"><input type="checkbox" id="lyRig"><span class="sw" style="background:#ddd"></span>X-ray rig (input views)</label>
+    <label class="chk"><input type="checkbox" id="lyNovel"><span class="sw" style="background:#7a869a"></span>Held-out views (prediction)</label>
+
+    <h2>Appearance</h2>
+    <label class="chk"><input type="checkbox" id="errCol">Colour surfaces by error</label>
+    <div class="legend" id="errLegend" style="display:none"><span>0</span><span class="bar"></span><span>5+ vox</span></div>
+    <div class="note" id="errNote" style="display:none">GT surface: distance to the predicted vessel (red = missed). Predicted surface: distance to the GT vessel (red = spurious).</div>
+    <div class="row"><span class="l">Opacity</span><input type="range" id="opacity" min="0.1" max="1" step="0.05" value="1"><span class="v" id="opacityV">1.00</span></div>
+    <div class="row"><span class="l">Density thr.</span><input type="range" id="thr" min="0.05" max="1" step="0.01" value="0.5"><span class="v" id="thrV">0.50</span></div>
+    <div class="row"><span class="l">Point size</span><input type="range" id="psize" min="0.3" max="3" step="0.1" value="1"><span class="v" id="psizeV">1.0</span></div>
+    <label class="chk"><input type="checkbox" id="spin">Auto-rotate</label>
+
+    <h2>Camera</h2>
+    <div class="btns" id="camBtns"><button id="camReset">Reset</button></div>
+    <div class="note">Drag to orbit, right-drag to pan, scroll to zoom. Click an X-ray thumbnail to look along that ray.</div>
+  </aside>
+
+  <main id="view">
+    <div id="divider"></div>
+    <div class="vlabel" id="lblL">Ground truth</div>
+    <div class="vlabel" id="lblR">Reconstruction</div>
+    <div id="hint"></div>
+  </main>
+
+  <footer id="strip"></footer>
+</div>
+
+<script>
+// The Kaggle export replaces the token below with the sample data.
+window.RECON_DATA = /*__RECON_DATA__*/null;
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- decoding
+function b64buf(s) {
+  const bin = atob(s), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+let META = null;
+function dequant(s) {                         // uint16 -> world coordinates in [-R, R]
+  const q = new Uint16Array(b64buf(s)), R = META.q_range, f = new Float32Array(q.length);
+  for (let i = 0; i < q.length; i++) f[i] = q[i] / 65535 * 2 * R - R;
+  return f;
+}
+
+// sRGB colour ramps
+const lerp = (a, b, t) => a + (b - a) * t;
+function ramp(stops, t) {
+  t = Math.min(1, Math.max(0, t));
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i][0]) {
+      const [t0, c0] = stops[i - 1], [t1, c1] = stops[i], k = (t - t0) / (t1 - t0 || 1);
+      return [lerp(c0[0], c1[0], k), lerp(c0[1], c1[1], k), lerp(c0[2], c1[2], k)];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+const ERR_RAMP = [[0, [.85, .85, .85]], [.15, [.85, .85, .85]], [.45, [.95, .69, .2]], [1, [.84, .19, .12]]];
+const HOT_RAMP = [[0, [.25, .05, .35]], [.4, [.8, .25, .3]], [.75, [.98, .6, .15]], [1, [1, .95, .6]]];
+const PURPLE_RAMP = [[0, [.35, .3, .55]], [.5, [.62, .45, .92]], [1, [.95, .85, 1]]];
+
+// ---------------------------------------------------------------- three.js scene
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x0f1216);
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 200);
+camera.up.set(0, 0, 1);
+scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(1, 1.5, 2);
+camera.add(key);                               // headlight follows the camera
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.1;
+controls.autoRotateSpeed = 1.5;
+
+const L_SHARED = 0, L_GT = 1, L_PRED = 2;
+let root = new THREE.Group();
+scene.add(root);
+
+// points with per-point size and colour, drawn as shaded spheres
+const pointUniforms = { uScale: { value: 500 }, uMul: { value: 1 } };
+function pointMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: pointUniforms,
+    vertexShader: `
+      uniform float uScale; uniform float uMul;
+      attribute float psize; attribute vec3 pcolor; varying vec3 vColor;
+      void main() {
+        vColor = pcolor;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = max(1.5, psize * uMul * uScale / -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying vec3 vColor;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0; float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        vec3 n = vec3(c.x, -c.y, sqrt(1.0 - r2));
+        float l = 0.35 + 0.65 * max(dot(n, normalize(vec3(0.4, 0.5, 0.8))), 0.0);
+        gl_FragColor = vec4(vColor * l, 1.0);
+      }`,
+  });
+}
+function makePoints(pos, colors, sizes, layer) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('pcolor', new THREE.BufferAttribute(colors, 3));
+  g.setAttribute('psize', new THREE.BufferAttribute(sizes, 1));
+  const p = new THREE.Points(g, pointMaterial());
+  p.layers.set(layer);
+  return p;
+}
+
+function makeMesh(m, hex, layer) {
+  if (!m) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(dequant(m.pos), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(b64buf(m.idx)), 1));
+  g.computeVertexNormals();
+  if (m.err) {
+    const e = new Uint8Array(b64buf(m.err)), col = new Float32Array(e.length * 3), c = new THREE.Color();
+    for (let i = 0; i < e.length; i++) {
+      const d = e[i] / META.err_scale;                               // voxels
+      const [r, gg, b] = ramp(ERR_RAMP, d / META.err_max_vox);
+      c.setRGB(r, gg, b, THREE.SRGBColorSpace);
+      col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.userData.base = hex;
+  mesh.layers.set(layer);
+  return mesh;
+}
+
+function voxelCoords(flat, V) {             // flat index into a (Z, Y, X) array -> world (x, y, z)
+  const x = flat % V, y = Math.floor(flat / V) % V, z = Math.floor(flat / (V * V));
+  return [(x + .5) / V - .5, (y + .5) / V - .5, (z + .5) / V - .5];
+}
+
+// detector geometry (matches world_to_view / view_to_world in the notebook)
+function viewToWorld(a, b, c, th) {
+  const ct = Math.cos(th), st = Math.sin(th);
+  return new THREE.Vector3(-a * ct - b * st, -a * st + b * ct, c);
+}
+const texLoader = new THREE.TextureLoader();
+function makeRig(thetas, images, color, layer, dashed) {
+  const grp = new THREE.Group();
+  const h = META.det_size / 2, { dso, dde } = META;
+  thetas.forEach((th, k) => {
+    const src = viewToWorld(-dso, 0, 0, th);
+    const corner = (u, v) => viewToWorld(dde, u, v, th);
+    const C = [corner(-h, -h), corner(h, -h), corner(h, h), corner(-h, h)];
+    // detector plane with the X-ray as its texture (uv.x = column, uv.y = row, row 0 at v = -h)
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(C.flatMap(p => [p.x, p.y, p.z])), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const tex = texLoader.load(images[k]);
+    tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter;
+    const plane = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }));
+    grp.add(plane);
+    const frame = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(C), new THREE.LineBasicMaterial({ color }));
+    grp.add(frame);
+    // ray cone from the source to the detector corners
+    const pts = []; C.forEach(p => pts.push(src, p));
+    const mat = dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.5 })
+                       : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.35 });
+    const rays = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat);
+    if (dashed) rays.computeLineDistances();
+    grp.add(rays);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color }));
+    s.position.copy(src); grp.add(s);
+  });
+  grp.traverse(o => o.layers.set(layer));
+  return grp;
+}
+
+// ---------------------------------------------------------------- state
+const S = { caseIdx: 0, recIdx: 0, mode: 'split' };
+const OBJ = {};
+
+function disposeAll(o) {
+  o.traverse(n => {
+    if (n.geometry) n.geometry.dispose();
+    if (n.material) { if (n.material.map) n.material.map.dispose(); n.material.dispose(); }
+  });
+}
+
+function currentCase() { return DATA.cases[S.caseIdx]; }
+function currentRec() { return currentCase().recons[S.recIdx]; }
+
+function buildScene() {
+  disposeAll(root); scene.remove(root); root = new THREE.Group(); scene.add(root);
+  for (const k in OBJ) delete OBJ[k];
+  const cs = currentCase(), rc = currentRec(), V = META.V;
+
+  // the GT surface is shared by all reconstructions of a case; its error colouring is per reconstruction
+  OBJ.gt = makeMesh(cs.gt_mesh ? { ...cs.gt_mesh, err: rc.gt_err } : null, 0x5b9bd5, L_GT);
+  OBJ.pred = makeMesh(rc.pred_mesh, 0xe8684a, L_PRED);
+
+  // predicted density voxels (filtered by threshold in applyThreshold)
+  if (rc.pred_vox) {
+    const idx = new Uint32Array(b64buf(rc.pred_vox.idx)), val = new Uint8Array(b64buf(rc.pred_vox.val));
+    OBJ.voxRaw = { idx, val };
+  }
+  // fitted Gaussians: size = 2 sigma, colour = intensity
+  if (rc.gauss) {
+    const xyz = dequant(rc.gauss.xyz), dens = new Uint8Array(b64buf(rc.gauss.dens)), sc = new Uint8Array(b64buf(rc.gauss.scale));
+    const n = dens.length, col = new Float32Array(n * 3), sz = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const c = ramp(PURPLE_RAMP, dens[i] / 255);
+      col.set(c, 3 * i);
+      sz[i] = Math.max(2 * (sc[i] / META.scale_scale) / V, 0.6 / V);
+    }
+    OBJ.gauss = makePoints(xyz, col, sz, L_PRED);
+  }
+  if (rc.init_pts) {
+    const xyz = dequant(rc.init_pts.xyz), n = xyz.length / 3;
+    const col = new Float32Array(n * 3), sz = new Float32Array(n).fill(1.2 / V);
+    for (let i = 0; i < n; i++) col.set([.24, .79, .65], 3 * i);
+    OBJ.init = makePoints(xyz, col, sz, L_PRED);
+  }
+  const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+                                     new THREE.LineBasicMaterial({ color: 0x555d69 }));
+  box.layers.set(L_SHARED); OBJ.box = box;
+  const axes = new THREE.AxesHelper(0.15); axes.position.set(-0.5, -0.5, -0.5); axes.layers.set(L_SHARED); box.add(axes);
+  OBJ.rig = makeRig(rc.theta_in, rc.xray_in, 0xdddddd, L_SHARED, false);
+  OBJ.novel = makeRig(rc.theta_new, rc.novel_pred, 0x7a869a, L_PRED, true);
+
+  for (const k of ['gt', 'pred', 'gauss', 'init', 'box', 'rig', 'novel']) if (OBJ[k]) root.add(OBJ[k]);
+  applyThreshold(); applyAppearance(); applyVisibility();
+}
+
+function applyThreshold() {
+  if (OBJ.vox) { root.remove(OBJ.vox); disposeAll(OBJ.vox); OBJ.vox = null; }
+  if (!OBJ.voxRaw) return;
+  const thr = +$('thr').value, V = META.V, { idx, val } = OBJ.voxRaw;
+  const keep = [];
+  for (let i = 0; i < idx.length; i++) if (val[i] / 255 >= thr) keep.push(i);
+  const pos = new Float32Array(keep.length * 3), col = new Float32Array(keep.length * 3), sz = new Float32Array(keep.length).fill(1.1 / V);
+  keep.forEach((i, j) => {
+    pos.set(voxelCoords(idx[i], V), 3 * j);
+    col.set(ramp(HOT_RAMP, val[i] / 255), 3 * j);
+  });
+  OBJ.vox = makePoints(pos, col, sz, L_PRED);
+  root.add(OBJ.vox);
+  $('hint').textContent = `${keep.length.toLocaleString()} voxels ≥ ${thr.toFixed(2)}`;
+  applyVisibility();
+}
+
+function applyAppearance() {
+  const err = $('errCol').checked, op = +$('opacity').value;
+  for (const k of ['gt', 'pred']) {
+    const m = OBJ[k]; if (!m) continue;
+    const hasErr = !!m.geometry.getAttribute('color');
+    m.material.vertexColors = err && hasErr;
+    m.material.color.setHex(err && hasErr ? 0xffffff : m.userData.base);
+    // in overlay mode the GT is drawn see-through so the prediction stays visible inside it
+    const o = (S.mode === 'overlay' && k === 'gt') ? Math.min(op, 0.35) : op;
+    m.material.opacity = o; m.material.transparent = o < 1; m.material.depthWrite = o >= 1;
+    m.material.needsUpdate = true;
+  }
+  $('errLegend').style.display = err ? 'flex' : 'none';
+  $('errNote').style.display = err ? 'block' : 'none';
+  pointUniforms.uMul.value = +$('psize').value;
+}
+
+function applyVisibility() {
+  const vis = { gt: 'lyGt', pred: 'lyPred', vox: 'lyVox', gauss: 'lyGauss', init: 'lyInit', box: 'lyBox', rig: 'lyRig', novel: 'lyNovel' };
+  for (const [k, id] of Object.entries(vis)) if (OBJ[k]) OBJ[k].visible = $(id).checked;
+}
+
+// ---------------------------------------------------------------- UI
+function fmt(v, d = 1) { return (v === null || v === undefined || Number.isNaN(v)) ? '–' : (typeof v === 'number' ? v.toFixed(d) : v); }
+
+function renderMetrics() {
+  const m = currentRec().metrics || {};
+  const rows = [
+    ['Volume Dice (%)', fmt(m.vol_dsc)], ['Volume SSIM (%)', fmt(m.vol_ssim)],
+    ['Held-out proj. Dice (%)', fmt(m.proj_dsc)], ['Held-out proj. PSNR (dB)', fmt(m.proj_psnr, 2)],
+    ['Input views', fmt(m.views, 0)], ['Gaussians init → final', `${fmt(m.n_init, 0)} → ${fmt(m.n_final, 0)}`],
+    ['Best iteration', fmt(m.best_it, 0)], ['Fit time (s)', fmt(m.secs, 0)],
+  ];
+  $('metrics').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+}
+
+function deg(r) { return `${Math.round(r * 180 / Math.PI)}°`; }
+
+function renderStrip() {
+  const rc = currentRec(), strip = $('strip');
+  const fig = (src, cap, th) => `<figure><img src="${src}" ${th !== undefined ? `data-th="${th}" title="Look along this ray"` : ''}><figcaption>${cap}</figcaption></figure>`;
+  let html = `<div class="grp"><div class="t">Input X-rays (what the model sees)</div><div class="imgs">` +
+    rc.xray_in.map((s, k) => fig(s, `view ${k + 1} · ${deg(rc.theta_in[k])}`, rc.theta_in[k])).join('') + `</div></div>`;
+  rc.theta_new.forEach((th, k) => {
+    html += `<div class="grp"><div class="t">Held-out view ${k + 1} · ${deg(th)}</div><div class="imgs">` +
+      fig(rc.novel_gt[k], 'ground truth', th) + fig(rc.novel_pred[k], 'reconstruction', th) +
+      fig(rc.novel_diff[k], '|difference|', th) + `</div></div>`;
+  });
+  strip.innerHTML = html;
+  strip.querySelectorAll('img[data-th]').forEach(img => img.addEventListener('click', () => lookAlong(+img.dataset.th)));
+}
+
+function renderCamButtons() {
+  const box = $('camBtns');
+  box.querySelectorAll('.vbtn').forEach(b => b.remove());
+  currentRec().theta_in.forEach((th, k) => {
+    const b = document.createElement('button'); b.className = 'vbtn';
+    b.textContent = `X-ray ${k + 1}`; b.title = 'Look from the X-ray source';
+    b.onclick = () => lookAlong(th); box.appendChild(b);
+  });
+}
+
+function lookAlong(th) {
+  const d = camera.position.distanceTo(controls.target);
+  const src = viewToWorld(-1, 0, 0, th).normalize();
+  controls.target.set(0, 0, 0);
+  camera.position.copy(src.multiplyScalar(Math.max(d, 1.5)));
+  camera.up.set(0, 0, 1);
+  controls.update();
+}
+
+function resetCamera() {
+  const far = $('lyRig').checked || $('lyNovel').checked;
+  controls.target.set(0, 0, 0);
+  camera.position.set(1.5, -1.9, 1.1).multiplyScalar(far ? 7.5 : 1);
+  controls.update();
+}
+
+function fillCaseSelect() {
+  $('selCase').innerHTML = DATA.cases.map((c, i) => `<option value="${i}">${c.case_id}  (test #${c.test_index})</option>`).join('');
+  $('selCase').value = S.caseIdx;
+}
+function fillInitSeg() {
+  const seg = $('segInit');
+  seg.innerHTML = currentCase().recons.map((r, i) =>
+    `<button data-i="${i}" class="${i === S.recIdx ? 'on' : ''}">${r.init.toUpperCase()} init · ${r.views} views</button>`).join('');
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => { S.recIdx = +b.dataset.i; refresh(); });
+}
+
+function refresh() {
+  if (S.recIdx >= currentCase().recons.length) S.recIdx = 0;
+  fillInitSeg(); renderMetrics(); renderStrip(); renderCamButtons(); buildScene(); updateLabels();
+  const init = currentRec().init;
+  $('lyInitLbl').textContent = init === 'gcp' ? 'GCP-predicted centres (stage 1)' : 'FBP initial centres';
+}
+
+function updateLabels() {
+  const split = S.mode === 'split';
+  $('divider').style.display = split ? 'block' : 'none';
+  $('lblR').style.display = split ? 'block' : 'none';
+  $('lblL').textContent = split ? 'Ground truth' : 'Overlay: ground truth (blue, translucent) + reconstruction (red)';
+  $('lblR').textContent = `Reconstruction · ${currentRec().init.toUpperCase()} init`;
+}
+
+function wireUI() {
+  $('selCase').onchange = (e) => { S.caseIdx = +e.target.value; refresh(); };
+  $('segMode').querySelectorAll('button').forEach(b => b.onclick = () => {
+    S.mode = b.dataset.v;
+    $('segMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    applyAppearance(); updateLabels(); resize();
+  });
+  for (const id of ['lyGt', 'lyPred', 'lyVox', 'lyGauss', 'lyInit', 'lyBox', 'lyRig', 'lyNovel']) $(id).onchange = applyVisibility;
+  for (const id of ['lyRig', 'lyNovel']) $(id).addEventListener('change', (e) => {
+    const d = camera.position.distanceTo(controls.target);
+    if (e.target.checked && d < 8) { camera.position.multiplyScalar(14 / d); controls.update(); }
+  });
+  $('errCol').onchange = applyAppearance;
+  const slider = (id, dec, fn) => $(id).addEventListener('input', () => { $(id + 'V').textContent = (+$(id).value).toFixed(dec); fn(); });
+  slider('opacity', 2, applyAppearance);
+  slider('thr', 2, applyThreshold);
+  slider('psize', 1, applyAppearance);
+  $('spin').onchange = (e) => { controls.autoRotate = e.target.checked; };
+  $('camReset').onclick = resetCamera;
+}
+
+// ---------------------------------------------------------------- render loop
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false);
+  const vw = S.mode === 'split' ? w / 2 : w;
+  camera.aspect = vw / Math.max(h, 1); camera.updateProjectionMatrix();
+  pointUniforms.uScale.value = h * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+}
+new ResizeObserver(resize).observe(view);
+
+function frame() {
+  requestAnimationFrame(frame);
+  controls.update();
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setScissorTest(true);
+  if (S.mode === 'split') {
+    const hw = Math.floor(w / 2);
+    camera.layers.set(L_SHARED); camera.layers.enable(L_GT);
+    renderer.setViewport(0, 0, hw, h); renderer.setScissor(0, 0, hw, h); renderer.render(scene, camera);
+    camera.layers.set(L_SHARED); camera.layers.enable(L_PRED);
+    renderer.setViewport(hw, 0, w - hw, h); renderer.setScissor(hw, 0, w - hw, h); renderer.render(scene, camera);
+  } else {
+    camera.layers.set(L_SHARED); camera.layers.enable(L_GT); camera.layers.enable(L_PRED);
+    renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(scene, camera);
+  }
+}
+
+// ---------------------------------------------------------------- boot
+let DATA = null;
+function start(data) {
+  if (!data || !data.cases || !data.cases.length) throw new Error('No cases found in this file.');
+  DATA = data; META = data.meta;
+  $('loader').style.display = 'none';
+  $('subtitle').textContent = `${data.cases.length} test case(s) · ${META.V}³ volume · ${META.DET}² detector`;
+  fillCaseSelect(); wireUI(); refresh(); resize(); resetCamera(); frame();
+}
+
+function showLoader() {
+  $('loader').style.display = 'flex';
+  const drop = $('drop'), err = $('err');
+  const read = (file) => file.text().then(t => start(JSON.parse(t))).catch(e => { err.textContent = 'Could not read the file: ' + e.message; });
+  $('file').onchange = (e) => e.target.files[0] && read(e.target.files[0]);
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files[0] && read(e.dataTransfer.files[0]); });
+}
+
+if (window.RECON_DATA) start(window.RECON_DATA); else showLoader();
+</script>
+</body>
+</html>
